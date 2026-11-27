@@ -1,5 +1,7 @@
 # Symmetry practice: electric and magnetic fields
 
+**Live app: https://fedemendex.github.io/em-symmetry-practice/**
+
 A small client-side app for practising mirror-symmetry arguments for **electric** fields and,
 in Magnetic mode, for **magnetic** fields of steady currents:
 pick a charge distribution, move the observation point P, choose a mirror plane, and see
