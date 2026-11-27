@@ -1,0 +1,57 @@
+# Decision log
+
+Implementation choices that the specs left open, with the reason for each. Add new entries at the bottom and never renumber. If a decision is replaced, mark the old one "superseded by D-nn".
+
+## Physics and geometry
+
+- **D-01: The scene is z-up** (`THREE.Object3D.DEFAULT_UP = (0,0,1)`).
+  The physics uses z as the axis of the cylinder, rod and disc, so the picture matches textbook figures.
+- **D-02: Source invariance comes from exact rules for each source, not from sampling.**
+  The spec required this. Each rule in `sourceInvariance` returns a specific reason. The tests also sample points of each source over 17 planes and check membership against the rules, to catch mistakes in them.
+- **D-03: Drawing windows have no effect on the physics.**
+  Infinite sources are drawn in a ±5 window with fade-out textures and ∞ labels. The symmetry code never reads the drawing sizes.
+- **D-04: Numerical tolerance is EPS = 1e-6** (`physics/vec.ts`).
+  It is used for "P fixed", for "normal aligned with an axis" and for rank decisions. Values from sliders are rounded to 0.1, so this is well clear of any rounding noise.
+- **D-05: Excluded points are reported, never analysed.**
+  This covers points on the sheet, strip or disc surface and on the rod line. Excluded points make no constraint and are skipped when kept reflections are combined. The wording names the field component, e.g. "the field component E_z", not "Ez".
+- **D-06: Kept constraints are combined using Gram–Schmidt rank and nullspace** (`constraints.ts`).
+  A repeated or parallel normal is marked "repeats an earlier constraint" and removes no further directions.
+- **D-07: Degenerate planes fall back to a fixed choice with a visible note.**
+  "Plane ⊃ z-axis and P" with P on the z-axis becomes x = 0. The OP planes with P = O become x = 0 and y = 0.
+- **D-08: Local bases at coordinate singularities fall back to Cartesian with a note.**
+  Examples are the z-axis for e_r/e_φ and the origin for spherical coordinates.
+
+## Teaching flow and UI
+
+- **D-09: Cartesian is the default basis everywhere** (spec 2 §1).
+  This includes the sphere drill, whose correct answer reads "Only the radial direction (along OP)".
+- **D-10: Wording convention.**
+  E_y always means a field component. Bare x, y, z, r, θ, φ always mean coordinates. Every component conclusion also has a plain caption ("No electric-field component in the y-direction at P").
+- **D-11: The four-step argument (`teaching.ts › deduce`) is the single source of explanation text.**
+  Explore, Drill and the walkthrough all reuse it, so their wording cannot drift apart.
+- **D-12: The spec-1 messages are kept as constants** (`MSG_*` in `analysis.ts`).
+  They are shown inside the four-step text instead of as separate checks.
+- **D-13: Drill and walkthrough conclusion questions make the learner name the failure.**
+  The options are "Cannot conclude — P moves", "… the source changes" and "… AND P moves". This replaced a single "Cannot conclude" option, so learners must find the failed check instead of guessing.
+- **D-14: No green for "unchanged".**
+  A component parallel to the mirror is shown as grey text "unchanged by this mirror", with a caveat that this does not make it non-zero or allowed. The directions left by all kept mirrors are drawn in slate grey. This overrides the green in spec 1 because of spec 2 §6.
+- **D-15: Ruled-out components are drawn as red dashed lines with ✕ marks** and the label "E_y(P) = 0 — ruled out".
+  This happens for the current valid reflection and for every valid kept reflection, and the matching hypothetical arrow is hidden. **Reflect** still replays the before-and-after arrows.
+- **D-16: Scope statements.**
+  A single reflection's result holds "at P (and on the mirror plane), not off it". Area B results hold "throughout space". A and B are in separate boxes, with an explicit warning not to mix them.
+- **D-17: The walkthrough is a third mode ("Guided")** next to Explore and Drill.
+  - It has 6 pages: x=0, y=0, z=0, x=2, combine, and rotations.
+  - A page unlocks only when the previous one is complete.
+  - The ghost, P′ and the reflected arrow appear only after the matching prediction has been answered.
+  - The kept list is built from earlier pages; it is not edited by hand.
+- **D-18: The Reflect button is disabled in quiz modes until the current page or drill is answered**, so it cannot give away the answer.
+- **D-19: Only the sphere's ghost is drawn as a wireframe.**
+  The cylinder's wireframe was too dense to read, so the other ghosts are lighter translucent solids.
+- **D-20: Drill option CSS classes are `is-right` / `is-wrong` / `is-dim`.**
+  The names `.right` and `.wrong` clashed with the layout's `.right` grid-area class.
+
+## Tooling
+
+- **D-21: Versions are pinned:** React 18.3.1, Vite 5.4.10, TypeScript 5.6.3 (strict, `noUnusedLocals`), three 0.169, R3F 8.17.10, drei 9.114.0, vitest 2.1.4.
+- **D-22: Screenshot checks use puppeteer-core against system Chrome.**
+  The scripts are temporary files outside the repo and are not part of the project.
