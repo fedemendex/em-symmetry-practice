@@ -1,3 +1,11 @@
 node_modules
 dist
 tsconfig.tsbuildinfo
+.DS_Store
+*.log
+# secrets and local settings — never commit
+.env
+.env.*
+*.pem
+*.key
+.claude/settings.local.json
