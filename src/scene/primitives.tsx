@@ -14,6 +14,8 @@ export const COLORS = {
   axis: '#7a7f8c',
   zero: '#c0392b',
   allowed: '#4b5563',
+  current: '#c2185b',
+  currentGhost: '#e48bb0',
 };
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -34,11 +36,11 @@ export function Arrow({
     <group position={origin as unknown as THREE.Vector3Tuple} quaternion={q}>
       <mesh position={[0, shaft / 2, 0]}>
         <cylinderGeometry args={[radius, radius, shaft, 10]} />
-        <meshStandardMaterial color={color} transparent={transparent} opacity={opacity} />
+        <meshStandardMaterial color={color} transparent={transparent} opacity={opacity} side={THREE.DoubleSide} />
       </mesh>
       <mesh position={[0, shaft + head / 2, 0]}>
         <coneGeometry args={[radius * 2.8, head, 16]} />
-        <meshStandardMaterial color={color} transparent={transparent} opacity={opacity} />
+        <meshStandardMaterial color={color} transparent={transparent} opacity={opacity} side={THREE.DoubleSide} />
       </mesh>
     </group>
   );
@@ -56,9 +58,9 @@ export function Label({
   );
 }
 
-/** e_x style label with a subscript. */
-export const E = ({ sub, big }: { sub: string; big?: boolean }) => (
-  <span>{big ? 'E' : 'e'}<sub>{sub}</sub></span>
+/** e_x style label with a subscript; `big` gives the field component (E_x, or B_x with letter="B"). */
+export const E = ({ sub, big, letter = 'E' }: { sub: string; big?: boolean; letter?: string }) => (
+  <span>{big ? letter : 'e'}<sub>{sub}</sub></span>
 );
 
 /** RGBA canvas texture: white with alpha fading towards the edges (to suggest continuation). */

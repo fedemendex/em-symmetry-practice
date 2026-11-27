@@ -1,3 +1,6 @@
+import {
+  MagneticKind, MagneticSourceParams, isMagneticKind, magneticExcludedReason, magneticRotationAboutZ, magneticTranslations,
+} from './magnetic';
 import { Plane, reflectPoint, reflectVector } from './reflection';
 import { EPS, EX, EY, EZ, Vec3, fmt, fmtVec, nearZero } from './vec';
 
@@ -9,7 +12,14 @@ export interface Source {
   a: number;
   /** finite rod half-length: rod runs from z = −L to z = L */
   L: number;
+  /** toroid tube radius (magnetic only; carried along so one state object can hold either kind) */
+  b?: number;
 }
+
+/** A charge distribution (electric mode) or a steady-current source (magnetic mode). */
+export type AnySource = Source | MagneticSourceParams;
+export type AnyKind = SourceKind | MagneticKind;
+export const isMagneticSource = (s: AnySource): s is MagneticSourceParams => isMagneticKind(s.kind);
 
 export const SOURCE_INFO: Record<
   SourceKind,
@@ -140,7 +150,8 @@ export function sourceInvariance(source: Source, plane: Plane): InvarianceResult
  * there the field is discontinuous (surface) or divergent (line).
  * Volume charges (sphere, cylinder) have a finite, continuous field everywhere.
  */
-export function excludedReason(source: Source, P: Vec3): string | null {
+export function excludedReason(source: AnySource, P: Vec3): string | null {
+  if (isMagneticSource(source)) return magneticExcludedReason(source, P);
   const [x, y, z] = P;
   const onZ0 = Math.abs(z) < EPS;
   const rho = Math.hypot(x, y);
@@ -216,7 +227,8 @@ export function rotationAboutZ(kind: SourceKind): boolean {
   return kind !== 'strip';
 }
 
-export function coordinateDependence(kind: SourceKind): CoordinateDependence {
+export function coordinateDependence(kind: AnyKind): CoordinateDependence {
+  if (isMagneticKind(kind)) return magneticCoordinateDependence(kind);
   const t = translationDirections(kind);
   const has = (v: Vec3) => t.some((u) => u === v);
   const sym = (label: string, preserves: boolean, yes: string, no: string): ContinuousSymmetry => ({
@@ -249,5 +261,44 @@ export function coordinateDependence(kind: SourceKind): CoordinateDependence {
       return { symmetries: common, removes: 'φ (rotation about z)', remaining: 'r and z' };
     case 'strip':
       return { symmetries: common, removes: 'x (translation along x)', remaining: 'y and z' };
+  }
+}
+
+/** Same idea for steady currents: a continuous symmetry must preserve the current DIRECTIONS too, not just the conductor's shape. */
+function magneticCoordinateDependence(kind: MagneticKind): CoordinateDependence {
+  const t = magneticTranslations(kind);
+  const has = (v: Vec3) => t.some((u) => u === v);
+  const rot = magneticRotationAboutZ(kind);
+  const sym = (label: string, preserves: boolean, yes: string, no: string): ContinuousSymmetry => ({ label, preserves, why: preserves ? yes : no });
+  const zWhy: Record<MagneticKind, string> = {
+    wire: '', solenoid: '', currentSheet: 'the current would leave z = 0',
+    loop: 'the loop would leave z = 0', finiteSolenoid: 'the ends z = ±L would move', toroid: 'the torus would leave its midplane z = 0',
+  };
+  const symmetries = [
+    sym('Translate along x', has(EX), 'infinite along x, current pattern unchanged', 'source has finite extent in x'),
+    sym('Translate along y', has(EY), 'infinite along y, current pattern unchanged', 'source has finite extent in y'),
+    sym('Translate along z', has(EZ), 'infinite along z, current pattern unchanged', zWhy[kind]),
+    sym('Rotate about the z-axis', rot, 'positions AND current directions (e_z, e_φ or around the tube) rotate onto themselves',
+      'the plane z = 0 maps to itself, but the current direction +x would turn'),
+  ];
+  switch (kind) {
+    case 'wire':
+      return { symmetries, removes: 'φ (rotation about z) and z (translation along z)', remaining: 'r' };
+    case 'solenoid':
+      return { symmetries, removes: 'φ (rotation about z) and z (translation along z)', remaining: 'r' };
+    case 'loop':
+      return { symmetries, removes: 'φ (rotation about z)', remaining: 'r and z', note: 'Translation along z is NOT a symmetry of a single loop, so z-dependence remains possible.' };
+    case 'finiteSolenoid':
+      return { symmetries, removes: 'φ (rotation about z)', remaining: 'r and z', note: 'Translation along z is NOT a symmetry of a finite solenoid (the ends move), so z-dependence remains possible.' };
+    case 'currentSheet':
+      return {
+        symmetries, removes: 'x and y (translations in the plane)', remaining: 'z',
+        note: 'The sheet is NOT rotationally symmetric about its normal: the current selects the +x direction, even though the plane z = 0 itself looks the same after any rotation.',
+      };
+    case 'toroid':
+      return {
+        symmetries, removes: 'φ (rotation about z)', remaining: 'r and z',
+        note: 'There is no translation symmetry along z. Symmetry alone (mirrors through the axis + rotations) gives B = B_φ(r, z) e_φ. Any further simplification using Ampère’s law is a separate deduction, not a symmetry argument.',
+      };
   }
 }

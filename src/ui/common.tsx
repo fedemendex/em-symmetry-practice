@@ -3,11 +3,11 @@ import { fmt } from '../physics/vec';
 
 /** Render "E_x", "e_φ", "E·n̂" style strings with real subscripts. */
 export function Sym({ text }: { text: string }) {
-  const parts = text.split(/([EeP]_[a-zφθ]+)/g);
+  const parts = text.split(/([EeBJP]_[a-zφθ]+)/g);
   return (
     <>
       {parts.map((part, i) => {
-        const m = part.match(/^([EeP])_([a-zφθ]+)$/);
+        const m = part.match(/^([EeBJP])_([a-zφθ]+)$/);
         return m ? (
           <span key={i} className="sym">{m[1]}<sub>{m[2]}</sub></span>
         ) : (

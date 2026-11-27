@@ -1,16 +1,18 @@
 # Requirements and status
 
-There have been two requests so far. The full text of each is kept in `docs/specs/`:
+There have been four requests so far. The full text of each is kept in `docs/specs/`:
 
 - [01-initial-build.md](specs/01-initial-build.md): build the app.
 - [02-teaching-flow.md](specs/02-teaching-flow.md): improve the teaching flow without rebuilding.
+- [03-plane-visibility.md](specs/03-plane-visibility.md): show or hide individual planes without deleting them.
+- [04-magnetic-fields.md](specs/04-magnetic-fields.md): add a magnetic-field mode for steady currents.
 
 Status key:
 - ✅ done
 - ◐ done, with a caveat (see the note)
 - ↻ superseded by a later request (see the note)
 
-Last verified 2026-11-27: 36 tests pass, `npm run build` is clean, and the browser smoke test (all drills plus the whole walkthrough) shows no console errors.
+Last verified 2026-11-27: 80 tests pass (36 electric + 44 magnetic), `npm run build` is clean, and the browser smoke test (all drills plus the whole walkthrough) shows no console errors.
 
 ## Spec 1 — Initial build
 
@@ -59,6 +61,32 @@ Last verified 2026-11-27: 36 tests pass, `npm run build` is clean, and the brows
 | 2.7 | Blue arrow labelled hypothetical; zero conclusion unmistakable; replay still possible | ✅ | Red dashed ✕ "E_y(P) = 0 — ruled out" markers (D-15) |
 | 2.8 | Guided sphere walkthrough (x=0, y=0, z=0, x=2 → radial; then rotations); predict before reveal; Explore kept | ✅ | `src/guide.ts`, `GuidePanel.tsx`, "Guided" mode |
 
+## Spec 3 — Plane visibility
+
+| # | Requirement | Status | Where / note |
+|---|---|---|---|
+| 3.1 | Toggle individual planes in the view without deleting them | ✅ | Each kept plane has a checkbox in the kept list (`RuledOutPanel`). The current mirror plane has a "current mirror plane" checkbox in the toolbar (`App.tsx`). Only the drawing changes, not the analysis (D-23) |
+
+## Spec 4 — Magnetic fields
+
+| # | Requirement | Status | Where / note |
+|---|---|---|---|
+| 4.1 | Electric / Magnetic switch, Electric default; B components; Cartesian default | ✅ | Header toggle in `App.tsx` (D-25) |
+| 4.2 | Six current sources with clear current-direction arrows; toroid vs loop visibly different | ✅ | `MAGNETIC_INFO` in `physics/magnetic.ts`; `CurrentSourceMesh` in `SourceMesh.tsx` |
+| 4.3 | R, P′, J′ = R J (polar), B′ = −R B (axial) in a separate testable module | ✅ | `physics/magnetic.ts`, `magnetic.test.ts` |
+| 4.4 | Transform in world coordinates, then resolve; handle P vs P′ bases | ✅ | `relationText` resolves M in the bases at P and at P′ |
+| 4.5 | Source check covers positions AND directions; three separate feedback lines; only the complete result decides | ✅ | `magneticInvariance` (D-26), `MagneticSourceCheck` panel |
+| 4.6 | Analytic rules; sampled arrows only illustrate | ✅ | Cross-checked against sampled current elements in tests |
+| 4.7 | Animated ghost with reflected current arrows | ✅ | `ReflectedGroup` + `currentSign` |
+| 4.8 | Operation selector: Reflect / Reverse all currents, then reflect; explanation; J′ = −R J, B′ = R B; shown in sequence | ✅ | `SetupPanel` operation section; `operationSequence`; two-stage animation (D-29) |
+| 4.9 | Four steps for the chosen operation, with the required wording | ✅ | `deduceMagnetic` in `teaching.ts`; tested against the spec's wire sentence |
+| 4.10 | Constraints (I − M)B = 0, stacked; redundancy; plain language first | ✅ | `accumulate`, `plainAccumulatedB`; partly-redundant operations are tagged |
+| 4.11 | Coordinate dependence separate, with current directions included | ✅ | `magneticCoordinateDependence`; sheet not rotation-symmetric; toroid B_φ(r, z) note |
+| 4.12 | Guided exercises A–E using the Drill interaction | ✅ | `MAGNETIC_DRILLS` in `drills.ts` (D-28) |
+| 4.13 | Tests listed in §10; electric behaviour preserved | ✅ | `magnetic.test.ts`; all 36 earlier tests unchanged |
+| 4.14 | No field-magnitude calculation; client-side only | ✅ | |
+
 ## Known issues
 
-- **K-1:** Scene labels near P (e.g. "P stays fixed" and arrow labels) can overlap at some camera angles. Rotating the view separates them.
+- **K-1:** Scene labels near P (e.g. "P stays fixed" and arrow labels) can overlap at some camera angles. Rotating the view separates them. The magnetic animation's stage caption can also cover the hypothetical-arrow label for a moment.
+- **K-2:** In Magnetic mode, result area "B · Coordinates…" shares the letter B with the magnetic field. The panel text says "result areas A and B" to disambiguate.

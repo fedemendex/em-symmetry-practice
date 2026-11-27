@@ -50,6 +50,24 @@ Implementation choices that the specs left open, with the reason for each. Add n
 - **D-20: Drill option CSS classes are `is-right` / `is-wrong` / `is-dim`.**
   The names `.right` and `.wrong` clashed with the layout's `.right` grid-area class.
 
+- **D-23: Hiding a plane only affects the view.**
+  A hidden kept plane still counts in the accumulated constraints, and its red ✕ "ruled out" marker and the slate allowed-directions marker stay visible. Only the translucent plane is hidden. Visibility is stored by index in the kept list: removing a plane shifts the indices, and clearing the list resets visibility. Visibility also resets when the drill, walkthrough page or mode changes, and on "Open in Explore". The current-plane toggle persists across modes and combines with the walkthrough's own `hidePlane`.
+
+- **D-24: Magnetic physics lives in its own module** (`physics/magnetic.ts`), and the analysis works with a general field matrix M.
+  Electric uses M = R. Magnetic reflection uses M = −R, and reverse + reflect uses M = R. Constraints are the rows of I − M, so electric still gives exactly one row (n̂) and its wording and test strings are unchanged.
+- **D-25: Electric and magnetic sources share one state shape** (`AnySource`), with separate state in `App` for each field.
+  Switching fields clears the kept list and the plane visibility, and resets the operation to Reflect. It keeps P and each field's last source.
+- **D-26: Current-source invariance is the geometry check plus a "reflection parity" of the current pattern** (+1, −1 or 0) under R.
+  The operation's sign σ multiplies that parity. The source is unchanged only when geometry is unchanged and σ·parity = +1. "Different" (for example the sheet's current turned by a tilted mirror) is kept distinct from "reversed", so reverse + reflect cannot rescue it.
+- **D-27: The toroid uses a = radius of the tube's centre circle and b = tube radius** (new optional field `b`).
+  Its current is poloidal and runs counter-clockwise in each (r, z) half-plane: up on the outside, inward over the top. Choosing the toroid forces a ≥ 1.5 and b < a so the tube never self-intersects.
+- **D-28: The magnetic exercises are drills in Magnetic mode**, not a second walkthrough.
+  Exercises with two operations (B: loop; C: finite solenoid) are split into consecutive drills, because a drill has one scene. The Guided-walkthrough tab is hidden in Magnetic mode.
+- **D-29: The two-stage animation interpolates linearly**, v → −v and then −v → M v.
+  Its 3.8 s length is chosen so that a reversed component visibly shrinks through zero rather than rotating. Reflection alone uses one stage, v → M v. For electric this is exactly the old partial reflection.
+- **D-30: Magnetic exclusions.**
+  Points on surface or line currents are excluded: the sheet, the loop wire, the solenoid surface r = a (within |z| ≤ L when finite) and the toroid winding. The straight conductor is a volume current, so no point is excluded.
+
 ## Tooling
 
 - **D-21: Versions are pinned:** React 18.3.1, Vite 5.4.10, TypeScript 5.6.3 (strict, `noUnusedLocals`), three 0.169, R3F 8.17.10, drei 9.114.0, vitest 2.1.4.

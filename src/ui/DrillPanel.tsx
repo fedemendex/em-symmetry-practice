@@ -1,4 +1,5 @@
-import { DRILLS, Drill, Question } from '../drills';
+import { DRILLS, Drill, Question, drillField } from '../drills';
+import { Field } from '../physics/magnetic';
 import { Section, Sym } from './common';
 
 export interface DrillState {
@@ -54,13 +55,15 @@ export function QuestionList({ questions, answers, onAnswer }: {
   );
 }
 
-export function DrillList({ state, setState, results }: {
-  state: DrillState; setState: (s: DrillState) => void; results: Record<string, { correct: number; total: number }>;
+export function DrillList({ state, setState, results, field }: {
+  state: DrillState; setState: (s: DrillState) => void; results: Record<string, { correct: number; total: number }>; field: Field;
 }) {
-  const groups = [...new Set(DRILLS.map((d) => d.group))];
+  const groups = [...new Set(DRILLS.filter((d) => drillField(d) === field).map((d) => d.group))];
   return (
-    <Section title="Drills">
-      <p className="hint">Start at the top: axis-aligned planes first, tilted planes last.</p>
+    <Section title={field === 'magnetic' ? 'Magnetic exercises' : 'Drills'}>
+      <p className="hint">{field === 'magnetic'
+        ? 'Work through A–E in order. Each exercise asks one prediction at a time: source, point, components, conclusion.'
+        : 'Start at the top: axis-aligned planes first, tilted planes last.'}</p>
       {groups.map((g) => (
         <div key={g} className="drill-group">
           <div className="sub-label">{g}</div>

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { DRILLS } from './drills';
-import { accumulate, analyzeReflection } from './physics/analysis';
+import { DRILLS, drillField } from './drills';
+import { OperationSpec, accumulate, analyzeReflection } from './physics/analysis';
 import { BasisKind } from './physics/bases';
-import { PlaneSpec, anglesFromNormal, resolveNormal } from './physics/reflection';
-import { Source } from './physics/sources';
+import { Field, MagneticSourceParams } from './physics/magnetic';
+import { anglesFromNormal, resolveNormal } from './physics/reflection';
+import { AnySource, Source, isMagneticSource } from './physics/sources';
 import { Vec3, normalize } from './physics/vec';
 import { Scene, ViewKind } from './scene/Scene';
 import { COLORS } from './scene/primitives';
@@ -16,19 +17,39 @@ import { DEFAULT_P, SetupPanel } from './ui/SetupPanel';
 
 type Mode = 'explore' | 'guided' | 'drill';
 
-const DEFAULT_SPEC: PlaneSpec = { normal: { kind: 'axis', axis: 'x' }, mode: 'throughP', manualD: 0 };
+const DEFAULT_SPEC: OperationSpec = { normal: { kind: 'axis', axis: 'x' }, mode: 'throughP', manualD: 0, op: 'reflect' };
 
 export default function App() {
   const [mode, setMode] = useState<Mode>('explore');
+  const [field, setField] = useState<Field>('electric');
 
-  // explore state
-  const [source, setSource] = useState<Source>({ kind: 'strip', a: 1, L: 2 });
+  // explore state (one source per field, so switching back and forth keeps each choice)
+  const [elecSource, setElecSource] = useState<Source>({ kind: 'strip', a: 1, L: 2 });
+  const [magSource, setMagSource] = useState<MagneticSourceParams>({ kind: 'wire', a: 1, L: 2, b: 0.5 });
+  const source: AnySource = field === 'electric' ? elecSource : magSource;
+  const setSource = (s: AnySource) => (isMagneticSource(s) ? setMagSource(s) : setElecSource(s));
   const [P, setP] = useState<Vec3>(DEFAULT_P);
-  const [spec, setSpec] = useState<PlaneSpec>(DEFAULT_SPEC);
+  const [spec, setSpec] = useState<OperationSpec>(DEFAULT_SPEC);
   const [basis, setBasis] = useState<BasisKind>('cartesian');
   const [candidate, setCandidate] = useState(0);
   const [showGhost, setShowGhost] = useState(true);
-  const [kept, setKept] = useState<PlaneSpec[]>([]);
+  const [kept, setKept] = useState<OperationSpec[]>([]);
+
+  // view-only plane visibility: hiding a plane never changes the physics
+  const [showCurrentPlane, setShowCurrentPlane] = useState(true);
+  const [hiddenKept, setHiddenKept] = useState<Set<number>>(() => new Set());
+  const toggleKeptPlane = (i: number) =>
+    setHiddenKept((h) => {
+      const n = new Set(h);
+      if (n.has(i)) n.delete(i);
+      else n.add(i);
+      return n;
+    });
+  const removeKept = (i: number) => {
+    setKept((k) => k.filter((_, j) => j !== i));
+    // shift hidden indices above i down by one
+    setHiddenKept((h) => new Set([...h].filter((j) => j !== i).map((j) => (j > i ? j - 1 : j))));
+  };
 
   // shared scene controls
   const [animNonce, setAnimNonce] = useState(0);
@@ -52,6 +73,22 @@ export default function App() {
     return r.valid ? [...before, gp.scenario.plane] : before;
   }, [gp, guideDone]);
 
+  const firstDrillOf = (f: Field) => DRILLS.findIndex((x) => drillField(x) === f);
+  const switchField = (f: Field) => {
+    if (f === field) return;
+    setField(f);
+    // kept operations and visibility belong to the other field's sources
+    setKept([]);
+    setHiddenKept(new Set());
+    setSpec((sp) => ({ ...sp, op: 'reflect' }));
+    setDrill(newDrillState(firstDrillOf(f)));
+    if (f === 'magnetic' && mode === 'guided') setMode('drill');
+  };
+  const nextDrill = () => {
+    const same = DRILLS.map((x, i) => [x, i] as const).filter(([x]) => drillField(x) === field).map(([, i]) => i);
+    setDrill(newDrillState(same[(same.indexOf(drill.index) + 1) % same.length]));
+  };
+
   const isDrill = mode === 'drill';
   const isGuide = mode === 'guided';
   const quiz = isDrill || isGuide;
@@ -64,7 +101,10 @@ export default function App() {
   if (quiz) {
     // in drills, test the component the mirror acts on most strongly
     const probe = analyzeReflection(sc.source, sc.P, sc.spec, sc.basis);
-    sc.candidate = probe.components.reduce((best, c, i, arr) => (Math.abs(c.along) > Math.abs(arr[best].along) + 1e-9 ? i : best), 0);
+    const firstRev = probe.components.findIndex((c) => c.status === 'reverses');
+    sc.candidate = probe.field === 'magnetic' && firstRev >= 0
+      ? firstRev
+      : probe.components.reduce((best, c, i, arr) => (Math.abs(c.along) > Math.abs(arr[best].along) + 1e-9 ? i : best), 0);
   }
   const analysis = useMemo(() => analyzeReflection(sc.source, sc.P, sc.spec, sc.basis), [sc.source, sc.P, sc.spec, sc.basis]);
   const acc = useMemo(() => accumulate(sc.source, sc.P, sc.kept, sc.basis), [sc.source, sc.P, sc.kept, sc.basis]);
@@ -87,6 +127,8 @@ export default function App() {
   useEffect(() => {
     // new drill: reset camera so the scenario is framed consistently
     if (quiz) camera('reset');
+    // the kept list differs per mode / drill / page, so index-based visibility no longer applies
+    if (quiz) setHiddenKept(new Set());
   }, [drill.index, guide.page, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openInExplore = () => {
@@ -96,27 +138,34 @@ export default function App() {
       const a = anglesFromNormal(normalize(resolveNormal(normal, s.P).n));
       normal = { kind: 'angles', thetaDeg: Math.round(a.thetaDeg * 100) / 100, phiDeg: Math.round(a.phiDeg * 100) / 100 };
     }
+    setField(isMagneticSource(s.source) ? 'magnetic' : 'electric');
     setSource(s.source);
     setP(s.P);
     setSpec({ ...s.plane, normal });
     setBasis(s.basis);
     setCandidate(s.candidate);
     setKept(s.kept ?? []);
+    setHiddenKept(new Set());
     setMode('explore');
   };
 
   return (
     <div className="app">
       <header>
-        <h1>Symmetry practice: electric fields</h1>
-        <Seg<Mode> value={mode} options={[{ value: 'explore', label: 'Explore' }, { value: 'guided', label: 'Guided walkthrough' }, { value: 'drill', label: 'Drill' }]} onChange={setMode} />
+        <h1>Symmetry practice: {field} fields</h1>
+        <Seg<Field> value={field} options={[{ value: 'electric', label: 'Electric E' }, { value: 'magnetic', label: 'Magnetic B' }]} onChange={switchField} />
+        <Seg<Mode> value={mode}
+          options={field === 'electric'
+            ? [{ value: 'explore', label: 'Explore' }, { value: 'guided', label: 'Guided walkthrough' }, { value: 'drill', label: 'Drill' }]
+            : [{ value: 'explore', label: 'Explore' }, { value: 'drill', label: 'Drill (exercises A–E)' }]}
+          onChange={setMode} />
       </header>
 
       <aside className="left panel">
         {isGuide ? (
           <GuideSteps state={guide} setState={setGuide} />
         ) : isDrill ? (
-          <DrillList state={drill} setState={setDrill} results={results} />
+          <DrillList state={drill} setState={setDrill} results={results} field={field} />
         ) : (
           <SetupPanel
             source={source}
@@ -139,7 +188,8 @@ export default function App() {
           showGhost={showGhost && rev('ghost')}
           showPprime={rev('pprime')}
           showReflected={rev('reflected')}
-          showPlane={!(isGuide && gp.scenario.hidePlane)}
+          showPlane={showCurrentPlane && !(isGuide && gp.scenario.hidePlane)}
+          hiddenKept={hiddenKept}
           showConclusion={!quiz || quizDone}
           kept={acc.kept}
           allowed={!isDrill || rev('kept') ? acc.result : null}
@@ -154,6 +204,9 @@ export default function App() {
           <label className="toggle">
             <input type="checkbox" checked={showGhost} onChange={(e) => setShowGhost(e.target.checked)} /> ghost of reflected source
           </label>
+          <label className="toggle" title="Show or hide the current mirror plane (view only — the analysis is unchanged)">
+            <input type="checkbox" checked={showCurrentPlane} onChange={(e) => setShowCurrentPlane(e.target.checked)} /> current mirror plane
+          </label>
           <span className="spacer" />
           <span className="muted small">View:</span>
           <button onClick={() => camera('xy')}>XY</button>
@@ -165,13 +218,20 @@ export default function App() {
           <div><i style={{ background: COLORS.P }} /> P (observation point)</div>
           <div><i style={{ background: COLORS.Pprime }} /> P′ (image of P)</div>
           <div><i style={{ background: COLORS.plane }} /> mirror plane; arrow = its normal n̂</div>
-          <div><i style={{ background: COLORS.source }} /> charge (lighter ghost = reflected)</div>
+          {field === 'electric'
+            ? <div><i style={{ background: COLORS.source }} /> charge (lighter ghost = reflected)</div>
+            : <div><i style={{ background: COLORS.source }} /> conductor (lighter ghost = transformed)</div>}
+          {field === 'magnetic' && <div><i style={{ background: COLORS.current }} /> current direction J (ghost: transformed J)</div>}
           <div><i style={{ background: COLORS.candidate }} /> hypothetical component being tested</div>
           <div><i style={{ background: COLORS.reflected }} /> same component after reflection</div>
-          <div><i style={{ background: COLORS.unchanged }} /> parallel to mirror (unchanged by it — not necessarily allowed)</div>
+          {field === 'electric'
+            ? <div><i style={{ background: COLORS.unchanged }} /> parallel to mirror (unchanged by it — not necessarily allowed)</div>
+            : <div><i style={{ background: COLORS.unchanged }} /> unchanged by this operation (not necessarily allowed)</div>}
           <div><i style={{ background: COLORS.zero }} /> ✕ component ruled out at P</div>
           <div><i style={{ background: COLORS.allowed }} /> directions left by all kept mirrors</div>
-          <div className="muted full">Arrows are hypotheses, not the computed field. A reversed arrow is not automatically a vanishing component.</div>
+          <div className="muted full">
+            {field === 'magnetic' ? 'Blue/orange arrows are hypothetical B components, not the computed field.' : 'Arrows are hypotheses, not the computed field.'} A reversed arrow is not automatically a vanishing component.
+          </div>
         </div>
       </main>
 
@@ -180,7 +240,7 @@ export default function App() {
           <>
             <GuidePage state={guide} setState={setGuide} onReflect={reflect} />
             {guideDone && gp.isReflection && <ChecksPanel a={analysis} source={sc.source} basis="cartesian" candidate={sc.candidate} />}
-            {guideDone && <RuledOutPanel a={analysis} source={sc.source} acc={acc} readOnly hideCurrent={!gp.isReflection} />}
+            {guideDone && <RuledOutPanel a={analysis} source={sc.source} acc={acc} readOnly hideCurrent={!gp.isReflection} hidden={hiddenKept} onToggleHidden={toggleKeptPlane} />}
             {guideDone && !gp.isReflection && guide.page === GUIDE.length - 1 && <DependencePanel kind="sphere" />}
           </>
         ) : isDrill ? (
@@ -189,7 +249,7 @@ export default function App() {
               drill={d}
               state={drill}
               setState={setDrill}
-              onNextDrill={() => setDrill(newDrillState((drill.index + 1) % DRILLS.length))}
+              onNextDrill={nextDrill}
               onOpenInExplore={openInExplore}
               onReflect={reflect}
             />
@@ -203,10 +263,12 @@ export default function App() {
               source={source}
               acc={acc}
               onKeep={() => setKept((k) => [...k, spec])}
-              onClear={() => setKept([])}
-              onRemove={(i) => setKept((k) => k.filter((_, j) => j !== i))}
+              onClear={() => { setKept([]); setHiddenKept(new Set()); }}
+              onRemove={removeKept}
+              hidden={hiddenKept}
+              onToggleHidden={toggleKeptPlane}
             />
-            <DependencePanel kind={source.kind} />
+            <DependencePanel kind={source.kind} letter={field === 'electric' ? 'E' : 'B'} />
           </>
         )}
       </aside>

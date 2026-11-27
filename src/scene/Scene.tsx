@@ -5,8 +5,9 @@ import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { KeptEvaluation, ReflectionAnalysis } from '../physics/analysis';
 import { AllowedDirections } from '../physics/constraints';
-import { describeNormal, partialReflectPoint, partialReflectVector, Plane } from '../physics/reflection';
-import { Source } from '../physics/sources';
+import { mulMV } from '../physics/magnetic';
+import { describeNormal, partialReflectPoint, Plane } from '../physics/reflection';
+import { AnySource } from '../physics/sources';
 import { Vec3, add, norm, scale, sub } from '../physics/vec';
 import { Sym } from '../ui/common';
 import { Arrow, COLORS, E, Label, planeFrame } from './primitives';
@@ -17,13 +18,15 @@ THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
 export type ViewKind = 'reset' | 'xy' | 'xz' | 'yz';
 
 export interface SceneProps {
-  source: Source;
+  source: AnySource;
   analysis: ReflectionAnalysis;
   candidate: number;
   showGhost: boolean;
   showPprime: boolean;
   showReflected: boolean;
   showPlane: boolean;
+  /** indices into `kept` whose planes are hidden from view (view only; their constraints still apply) */
+  hiddenKept: Set<number>;
   /** after the learner has seen the argument: mark components forced to zero */
   showConclusion: boolean;
   kept: KeptEvaluation[];
@@ -33,7 +36,21 @@ export interface SceneProps {
 }
 
 const ANIM_SECONDS = 2.2;
+const ANIM_SECONDS_TWO_STAGE = 3.8;
 const V = (v: Vec3) => v as unknown as THREE.Vector3Tuple;
+const smooth = (x: number) => x * x * (3 - 2 * x);
+const lerpV = (a: Vec3, b: Vec3, t: number): Vec3 => add(scale(a, 1 - t), scale(b, t));
+
+/** Animation state: stage 1 = reverse all currents (only for that operation), stage 2 = reflect. */
+interface AnimState {
+  /** reflection progress for positions, 0..1 */
+  s: number;
+  /** current sign on the ghost, 1 → −1 during reversal */
+  c: number;
+  /** progress inside the current stage, 0..1 */
+  u: number;
+  stage: 1 | 2;
+}
 
 export function Scene(props: SceneProps) {
   return (
@@ -158,9 +175,11 @@ function SceneContent(p: SceneProps) {
   const { P, Pprime, plane } = a;
   const moved = norm(sub(P, Pprime)) > 1e-6;
   const comp = a.components[candidate];
+  const L = a.letter;
+  const twoStage = a.op === 'reverseReflect';
 
   // ---- animation ----
-  const [s, setS] = useState<number | null>(null);
+  const [anim, setAnim] = useState<AnimState | null>(null);
   const startRef = useRef<number | 'pending' | null>(null);
   useEffect(() => {
     if (p.animNonce > 0) startRef.current = 'pending';
@@ -168,17 +187,33 @@ function SceneContent(p: SceneProps) {
   useFrame(({ clock }) => {
     if (startRef.current === null) return;
     if (startRef.current === 'pending') startRef.current = clock.elapsedTime;
-    const t = (clock.elapsedTime - startRef.current) / ANIM_SECONDS;
+    const t = (clock.elapsedTime - startRef.current) / (twoStage ? ANIM_SECONDS_TWO_STAGE : ANIM_SECONDS);
     if (t >= 1) {
       startRef.current = null;
-      setS(null);
+      setAnim(null);
       return;
     }
     // hold briefly at the start, ease in-out, hold at the end
     const x = Math.min(1, Math.max(0, (t - 0.1) / 0.75));
-    setS(x * x * (3 - 2 * x));
+    if (!twoStage) {
+      const u = smooth(x);
+      setAnim({ s: u, c: 1, u, stage: 2 });
+    } else if (x < 0.5) {
+      const u = smooth(x / 0.5);
+      setAnim({ s: 0, c: 1 - 2 * u, u, stage: 1 });
+    } else {
+      const u = smooth((x - 0.5) / 0.5);
+      setAnim({ s: u, c: -1, u, stage: 2 });
+    }
   });
-  const animating = s !== null;
+  const animating = anim !== null;
+  const s = anim?.s ?? 0;
+  // the tested field direction during the animation: v → (−v) → M v, interpolated linearly
+  const v0 = comp.basis.v;
+  const animVec: Vec3 = !anim ? v0
+    : twoStage
+      ? anim.stage === 1 ? lerpV(v0, scale(v0, -1), anim.u) : lerpV(scale(v0, -1), mulMV(a.M, v0), anim.u)
+      : lerpV(v0, mulMV(a.M, v0), anim.u);
 
   const arrowLen = 1.3;
   const colorFor = (status: string) => (status === 'unchanged' && p.showReflected ? COLORS.unchanged : COLORS.candidate);
@@ -189,10 +224,10 @@ function SceneContent(p: SceneProps) {
   if (p.showConclusion && !animating) {
     for (const an of [a, ...p.kept.map((k) => k.analysis)]) {
       if (!an.valid) continue;
-      const rev = an.components.find((c) => c.status === 'reverses');
-      const v = rev ? rev.basis.v : an.plane.n;
-      if (zeros.some((z) => Math.abs(Math.abs(z.v[0] * v[0] + z.v[1] * v[1] + z.v[2] * v[2]) - 1) < 1e-6)) continue;
-      zeros.push({ v, label: rev ? `E_${rev.basis.sub}(P) = 0` : 'E·n̂ = 0 at P' });
+      for (const { v, label } of an.ruledOut) {
+        if (zeros.some((z) => Math.abs(Math.abs(z.v[0] * v[0] + z.v[1] * v[1] + z.v[2] * v[2]) - 1) < 1e-6)) continue;
+        zeros.push({ v, label });
+      }
     }
   }
   const isZeroed = (v: Vec3) => zeros.some((z) => Math.abs(Math.abs(v[0] * z.v[0] + v[1] * z.v[1] + v[2] * z.v[2]) - 1) < 1e-6);
@@ -204,15 +239,13 @@ function SceneContent(p: SceneProps) {
 
       {/* ghost of reflected source: static or animated */}
       {(animating || (p.showGhost && !animating)) && (
-        <ReflectedGroup plane={plane} s={animating ? s! : 1}>
-          <SourceMesh source={source} ghost />
+        <ReflectedGroup plane={plane} s={animating ? s : 1}>
+          <SourceMesh source={source} ghost currentSign={animating ? anim!.c : a.currentSign} />
         </ReflectedGroup>
       )}
 
       {p.showPlane && <PlaneView plane={plane} P={P} />}
-      {p.kept.map((k, i) => (
-        <PlaneView key={i} plane={k.analysis.plane} P={P} faint />
-      ))}
+      {p.kept.map((k, i) => (p.hiddenKept.has(i) ? null : <PlaneView key={i} plane={k.analysis.plane} P={P} faint />))}
 
       {/* P marker */}
       <mesh position={V(P)}>
@@ -237,7 +270,7 @@ function SceneContent(p: SceneProps) {
           <group key={c.basis.sub + i}>
             <Arrow origin={P} dir={c.basis.v} length={len} color={colorFor(c.status)} radius={sel ? 0.035 : 0.016} opacity={sel ? 1 : 0.5} />
             <Label position={add(P, scale(c.basis.v, len + 0.2))} className={sel ? 'cand' : 'cand dim'}>
-              {sel ? <>hypothetical <E sub={c.basis.sub} big /> being tested</> : <E sub={c.basis.sub} big />}
+              {sel ? <>hypothetical <E sub={c.basis.sub} big letter={L} /> being tested</> : <E sub={c.basis.sub} big letter={L} />}
             </Label>
           </group>
         );
@@ -278,7 +311,7 @@ function SceneContent(p: SceneProps) {
         <>
           <Arrow origin={Pprime} dir={comp.reflected} length={arrowLen} color={COLORS.reflected} radius={0.035} />
           <Label position={add(Pprime, scale(comp.reflected, arrowLen + 0.25))} className="refl">
-            same hypothetical <E sub={comp.basis.sub} big />, reflected
+            same hypothetical <E sub={comp.basis.sub} big letter={L} />, {a.field === 'magnetic' ? 'transformed' : 'reflected'}
           </Label>
         </>
       )}
@@ -289,18 +322,25 @@ function SceneContent(p: SceneProps) {
       {/* animated point and arrow */}
       {animating && (
         <>
-          <mesh position={V(partialReflectPoint(P, plane, s!))}>
+          <mesh position={V(partialReflectPoint(P, plane, s))}>
             <sphereGeometry args={[0.085, 24, 16]} />
             <meshStandardMaterial color={COLORS.Pprime} />
           </mesh>
           <Arrow
-            origin={partialReflectPoint(P, plane, s!)}
-            dir={partialReflectVector(comp.basis.v, plane.n, s!)}
-            length={arrowLen * norm(partialReflectVector(comp.basis.v, plane.n, s!))}
+            origin={partialReflectPoint(P, plane, s)}
+            dir={animVec}
+            length={arrowLen * norm(animVec)}
             color={COLORS.reflected}
             radius={0.035}
           />
           <Arrow origin={P} dir={comp.basis.v} length={arrowLen} color={COLORS.candidate} radius={0.035} />
+          {a.field === 'magnetic' && (
+            <Label position={P} className="stage" offset={[0, 64]}>
+              {twoStage
+                ? anim!.stage === 1 ? '① reverse every current: J → −J, so B → −B' : `② reflect in ${plane.equation}: J → R J, B → −R B`
+                : `reflect in ${plane.equation}: J → R J (polar), B → −R B (axial)`}
+            </Label>
+          )}
         </>
       )}
 

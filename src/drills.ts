@@ -1,8 +1,9 @@
-import { analyzeReflection, accumulate } from './physics/analysis';
+import { OperationSpec, analyzeReflection, accumulate } from './physics/analysis';
 import { deduce } from './physics/teaching';
 import { BasisKind } from './physics/bases';
+import { Field, MagneticSourceParams, Operation } from './physics/magnetic';
 import { PlaneSpec, alignedAxis } from './physics/reflection';
-import { Source } from './physics/sources';
+import { AnySource, Source } from './physics/sources';
 import { Vec3, dot, fmtVec, scale, sub } from './physics/vec';
 
 export type Reveal = 'pprime' | 'ghost' | 'reflected' | 'kept';
@@ -21,15 +22,17 @@ export interface Question {
 }
 
 export interface Scenario {
-  source: Source;
+  source: AnySource;
   P: Vec3;
-  plane: PlaneSpec;
+  plane: OperationSpec;
   basis: BasisKind;
   candidate: number;
-  kept?: PlaneSpec[];
+  kept?: OperationSpec[];
 }
 
 export interface Drill {
+  /** defaults to 'electric' */
+  field?: Field;
   id: string;
   group: string;
   title: string;
@@ -176,7 +179,7 @@ function reflectionDrill(id: string, group: string, title: string, intro: string
   return { id, group, title, intro, scenario: sc, questions: [...reflectionQuestions(sc, id.length), ...extra] };
 }
 
-const scn = (source: Source, P: Vec3, plane: PlaneSpec, kept?: PlaneSpec[], basis: BasisKind = 'cartesian'): Scenario => ({
+const scn = (source: AnySource, P: Vec3, plane: OperationSpec, kept?: OperationSpec[], basis: BasisKind = 'cartesian'): Scenario => ({
   source, P, plane, basis, candidate: 0, kept,
 });
 
@@ -352,3 +355,155 @@ export const DRILLS: Drill[] = [
     scn(src('strip'), [1, 1, 1], { normal: { kind: 'vector', v: [1, 1, 0] }, mode: 'throughP', manualD: 0 })),
 ];
 
+
+// ---------------------------------------------------------------------------
+// Magnetic guided exercises (A–E). Questions are generated from the physics
+// module, one prediction at a time: SOURCE → POINT → COMPONENTS → CONCLUSION.
+// ---------------------------------------------------------------------------
+
+const listJoin = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
+export function magneticQuestions(sc: Scenario): Question[] {
+  const r = analyzeReflection(sc.source, sc.P, sc.plane, sc.basis);
+  const ded = deduce(r, sc.source);
+  const eq = r.plane.equation;
+  const opPhrase = r.op === 'reflect' ? `Reflect in ${eq}` : `Reverse all currents, then reflect in ${eq}`;
+  const g = r.source.geometry!;
+  const cur = r.source.currents!;
+
+  const qGeom: Question = {
+    prompt: `${opPhrase}. Do the currents occupy the same places as before (source geometry)?`,
+    options: yesNo(g.ok, g.ok ? `Right. ${g.reason}` : `No — ${g.reason}`, g.ok ? `It does: ${g.reason}` : `Right. ${g.reason}`),
+    explanation: g.reason,
+    reveals: ['ghost'],
+  };
+
+  const key = !g.ok ? 'moved' : cur.state;
+  const completeOpts: { label: string; k: string }[] = [
+    { label: 'Yes — same places, same current directions', k: 'same' },
+    { label: 'No — same places, but every current is reversed', k: 'reversed' },
+    ...(key === 'different' ? [{ label: 'No — same places, but the currents point in other directions', k: 'different' }] : []),
+    { label: 'No — the currents are now in different places', k: 'moved' },
+  ];
+  const qComplete: Question = {
+    prompt: 'Is the COMPLETE current distribution — positions AND directions — unchanged?',
+    options: completeOpts.map((o) => ({
+      label: o.label,
+      correct: o.k === key,
+      feedback: `${ded.steps[0].text}`,
+    })),
+    explanation: ded.steps[0].text,
+  };
+
+  const qPoint: Question = {
+    prompt: `Does P = ${fmtVec(sc.P)} stay fixed (P′ = P)?`,
+    options: yesNo(r.pFixed, ded.steps[1].text, ded.steps[1].text),
+    explanation: ded.steps[1].text,
+    reveals: ['pprime'],
+  };
+
+  const B = (sub: string) => `B_${sub}`;
+  const rev = r.components.filter((c) => c.status === 'reverses').map((c) => B(c.basis.sub));
+  const unch = r.components.filter((c) => c.status === 'unchanged').map((c) => B(c.basis.sub));
+  const rule = r.op === 'reflect'
+    ? 'Reflection alone: B is axial, so components parallel to the mirror reverse and the normal component is unchanged.'
+    : 'Reverse + reflect: components parallel to the mirror are unchanged and the normal component reverses.';
+  const qComp: Question = {
+    prompt: 'Which hypothetical B components reverse under this operation?',
+    options: [
+      { label: listJoin(rev), correct: true, feedback: `Right. ${rule}` },
+      { label: listJoin(unch), correct: false, feedback: `That is the opposite rule. ${rule}` },
+      { label: 'None of them', correct: false, feedback: rule },
+      { label: 'All three', correct: false, feedback: `That would be B → −B (current reversal alone). ${rule}` },
+    ],
+    explanation: rule,
+    reveals: ['reflected'],
+  };
+
+  const zeroRev = `${rev.join(' = ')} = 0`;
+  const zeroUnch = `${unch.join(' = ')} = 0`;
+  const remain = (xs: string[]) => (xs.length === 1 ? `only ${xs[0]} remains possible` : `${listJoin(xs)} remain possible`);
+  const conclKey = r.conclusion;
+  const conclusionText = ded.steps[3].text;
+  const qConclude: Question = {
+    prompt: 'Conclusion: which components must vanish at P?',
+    options: [
+      { label: `${zeroRev} — ${remain(unch)}`, correct: conclKey === 'eliminates', feedback: conclusionText },
+      { label: `${zeroUnch} — ${remain(rev)}`, correct: false, feedback: `That applies the wrong component rule for this operation. ${conclusionText}` },
+      { label: 'Cannot conclude — the current source changes', correct: conclKey === 'differentSource' || conclKey === 'neither', feedback: conclusionText },
+      { label: 'Cannot conclude — P moves', correct: conclKey === 'relates', feedback: conclusionText },
+    ],
+    explanation: conclusionText,
+    reveals: ['kept'],
+  };
+  return [qGeom, qComplete, qPoint, qComp, qConclude];
+}
+
+const mag = (kind: MagneticSourceParams['kind'], a = 1, L = 2, b = 0.5): MagneticSourceParams => ({ kind, a, L, b });
+const opPlane = (axis: 'x' | 'y' | 'z', d: number, op: Operation = 'reflect'): OperationSpec => ({ ...axisPlane(axis, d), op });
+const MG = 'Magnetic · guided exercises A–E';
+const PM: Vec3 = [2, 0, 1];
+
+function magneticDrill(id: string, title: string, intro: string, sc: Scenario, extra: Question[] = []): Drill {
+  return { field: 'magnetic', id, group: MG, title, intro, scenario: sc, questions: [...magneticQuestions(sc), ...extra] };
+}
+
+export const MAGNETIC_DRILLS: Drill[] = [
+  magneticDrill('m-wire', 'A · Straight wire, mirror y = 0',
+    'Infinite straight conductor along z (radius 0.5) with axial current along +z. P = (2, 0, 1). Cartesian components.',
+    scn(mag('wire', 0.5), PM, opPlane('y', 0)), [
+      {
+        prompt: 'At this P, which cylindrical component is B_y?',
+        options: [
+          { label: 'B_r', correct: false, feedback: 'At P = (2, 0, 1), e_r = e_x (pointing away from the z-axis). e_y is the azimuthal direction here.' },
+          { label: 'B_φ', correct: true, feedback: 'Right: at P = (2, 0, 1), e_φ = e_y, so B_y is the azimuthal component B_φ at this point.' },
+          { label: 'B_z', correct: false, feedback: 'e_z is the same in both bases; e_y is the azimuthal direction e_φ here.' },
+        ],
+        explanation: 'At this P, B_y = B_φ: only the azimuthal direction remains possible.',
+      },
+    ]),
+  magneticDrill('m-loop-1', 'B · Loop (1/2): reflect in y = 0',
+    'Circular loop, radius 1, in z = 0, current along +e_φ. P = (2, 0, 1). Cylindrical components (at this P: e_r = e_x, e_φ = e_y). Reflection alone.',
+    scn(mag('loop'), PM, opPlane('y', 0), undefined, 'cylindrical')),
+  magneticDrill('m-loop-2', 'B · Loop (2/2): reverse currents, then reflect',
+    'Same loop and P. Now reverse every current first, then reflect in y = 0. For steady currents, reversing every current reverses B. Combining this with reflection can restore the original current source.',
+    scn(mag('loop'), PM, opPlane('y', 0, 'reverseReflect'), undefined, 'cylindrical')),
+  magneticDrill('m-sol-inf', 'C · Infinite solenoid, mirror z = 1',
+    'Infinite ideal solenoid, radius 1, along z. P = (2, 0, 1). Cylindrical components. Mirror z = 1 (through P, perpendicular to the axis).',
+    scn(mag('solenoid'), PM, opPlane('z', 1), undefined, 'cylindrical')),
+  magneticDrill('m-sol-fin', 'C · Finite solenoid, mirror z = 1',
+    'Finite ideal solenoid, radius 1, ends at z = −2 and z = 2. Same P = (2, 0, 1) and the same mirror z = 1 — but now the source is finite.',
+    scn(mag('finiteSolenoid', 1, 2), PM, opPlane('z', 1), undefined, 'cylindrical')),
+  magneticDrill('m-sol-fin-v', 'C · Finite solenoid: reverse + vertical mirror',
+    'Same finite solenoid and P. The z = 1 mirror failed, so try a different route: reverse all currents, then reflect in the vertical plane y = 0 (it contains the axis and P).',
+    scn(mag('finiteSolenoid', 1, 2), PM, opPlane('y', 0, 'reverseReflect'), undefined, 'cylindrical')),
+  magneticDrill('m-sheet', 'D · Current sheet, mirror y = 3',
+    'Infinite current sheet in z = 0, current along +x. P = (2, 3, 1). Cartesian components.',
+    scn(mag('currentSheet'), [2, 3, 1], opPlane('y', 3))),
+  magneticDrill('m-toroid', 'E · Toroid, mirror through the axis and P',
+    'Toroidal solenoid: centre circle radius 2 in z = 0, tube radius 0.6. P = (2, 0, 0.3), off the axis and away from the winding (inside the tube). Mirror y = 0 contains the z-axis and P. Cylindrical components.',
+    scn(mag('toroid', 2, 2, 0.6), [2, 0, 0.3], { normal: { kind: 'zAxisAndP' }, mode: 'throughP', manualD: 0, op: 'reflect' }, undefined, 'cylindrical'), [
+      {
+        prompt: 'How do the toroid’s current arrows differ from the circular loop’s?',
+        options: [
+          { label: 'Toroid: around the tube’s cross-section; loop: around the z-axis', correct: true, feedback: 'Right. The toroid’s current is poloidal (in each (r, z) half-plane, around the tube); the loop’s current is azimuthal (along e_φ).' },
+          { label: 'Both circulate around the z-axis', correct: false, feedback: 'Only the loop does. Look at the arrows: the toroid’s winding goes around the tube, in planes that contain the z-axis.' },
+          { label: 'Toroid: along the z-axis; loop: around the z-axis', correct: false, feedback: 'The toroid’s current winds around the tube, alternately up and down, never along the z-axis as a whole.' },
+        ],
+        explanation: 'Poloidal (toroid) vs azimuthal (loop) current.',
+      },
+      {
+        prompt: 'So why does the same mirror (through the axis) fail for the loop but work for the toroid?',
+        options: [
+          { label: 'It reverses an azimuthal current but keeps a poloidal one', correct: true, feedback: 'Right. A mirror containing the axis reverses circulation around the axis (loop: current reversed), but maps each (r, z) winding onto an identical winding (toroid: unchanged).' },
+          { label: 'The toroid has a different geometry, so the mirror misses it', correct: false, feedback: 'Both geometries are unchanged by this mirror. The difference is entirely in the current directions.' },
+          { label: 'It works for both', correct: false, feedback: 'For the loop the same circle carries the opposite current: a changed source (exercise B).' },
+        ],
+        explanation: 'Same geometry check, different current check. Never infer magnetic symmetry from the conductor’s shape alone.',
+      },
+    ]),
+];
+
+/** Electric drills keep their order; magnetic drills follow and are shown only in Magnetic mode. */
+DRILLS.push(...MAGNETIC_DRILLS);
+export const drillField = (d: Drill): Field => d.field ?? 'electric';
