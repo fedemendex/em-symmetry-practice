@@ -14,6 +14,9 @@ import { GuidePage, GuideState, GuideSteps, newGuideState, pageDone } from './ui
 import { Seg } from './ui/common';
 import { DrillList, DrillQuestion, DrillState, newDrillState } from './ui/DrillPanel';
 import { DEFAULT_P, SetupPanel } from './ui/SetupPanel';
+import { FieldFormPanel } from './ui/FieldFormPanel';
+import { actualField } from './physics/actualField';
+import { compare } from './physics/fieldCompare';
 
 type Mode = 'explore' | 'guided' | 'drill';
 
@@ -37,6 +40,14 @@ export default function App() {
 
   // view-only plane visibility: hiding a plane never changes the physics
   const [showCurrentPlane, setShowCurrentPlane] = useState(true);
+  const [showCandidates, setShowCandidates] = useState(true);
+
+  // reference answer (symbolic field form) and the learner's own deductions: independent reveals, reset per question
+  const [revealForm, setRevealForm] = useState(false);
+  const [revealDed, setRevealDed] = useState(false);
+  // optional secondary numerical check of the actual field direction at P
+  const [showNumeric, setShowNumeric] = useState(false);
+  const [showActualComps, setShowActualComps] = useState(true);
   const [hiddenKept, setHiddenKept] = useState<Set<number>>(() => new Set());
   const toggleKeptPlane = (i: number) =>
     setHiddenKept((h) => {
@@ -125,6 +136,43 @@ export default function App() {
   }, [done, drill.index]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    // a new question (or mode / field) starts with every reveal hidden
+    setRevealForm(false);
+    setRevealDed(false);
+    setShowNumeric(false);
+  }, [drill.index, guide.page, mode, field]);
+  useEffect(() => {
+    // Retry clears the answers: hide the reveals again
+    if (quiz && !quizDone) {
+      setRevealForm(false);
+      setRevealDed(false);
+      setShowNumeric(false);
+    }
+  }, [quizDone]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // reference form (templates), the learner's deductions (kept + current) and the optional numerical check — all independent
+  const revealLocked = quiz && !quizDone;
+  const formOn = revealForm && !revealLocked;
+  const dedOn = revealDed && !revealLocked;
+  const actOn = showNumeric && !revealLocked;
+  const letter = isMagneticSource(sc.source) ? 'B' : 'E';
+  const counted = [...sc.kept, sc.spec];
+  const accCmp = useMemo(() => accumulate(sc.source, sc.P, counted, sc.basis), [sc.source, sc.P, JSON.stringify(counted), sc.basis]); // eslint-disable-line react-hooks/exhaustive-deps
+  const actual = actOn ? actualField(sc.source, sc.P) : null;
+  const cmp = compare(actual, accCmp, sc.P, sc.basis, letter);
+  const nValid = accCmp.kept.filter((k) => k.analysis.valid).length;
+  const countedNote = `Counted: ${sc.kept.length} kept operation${sc.kept.length === 1 ? '' : 's'} plus the current one (${nValid} of ${counted.length} valid at this P).`;
+  const actualPanel = (
+    <FieldFormPanel
+      source={sc.source} P={sc.P} basis={sc.basis} locked={revealLocked}
+      revealForm={formOn} setRevealForm={setRevealForm} revealDeductions={dedOn} setRevealDeductions={setRevealDed}
+      cmp={cmp} countedNote={countedNote}
+      showNumeric={actOn} setShowNumeric={setShowNumeric} field={actual}
+      showComponents={showActualComps} setShowComponents={setShowActualComps}
+    />
+  );
+
+  useEffect(() => {
     // new drill: reset camera so the scenario is framed consistently
     if (quiz) camera('reset');
     // the kept list differs per mode / drill / page, so index-based visibility no longer applies
@@ -195,6 +243,8 @@ export default function App() {
           allowed={!isDrill || rev('kept') ? acc.result : null}
           animNonce={animNonce}
           view={view}
+          showCandidates={showCandidates}
+          actual={actual ? { field: actual, decomposition: cmp.decomposition, showComponents: showActualComps } : null}
         />
         <div className="toolbar">
           <button className="primary" onClick={reflect} disabled={quiz && !quizDone}
@@ -206,6 +256,9 @@ export default function App() {
           </label>
           <label className="toggle" title="Show or hide the current mirror plane (view only — the analysis is unchanged)">
             <input type="checkbox" checked={showCurrentPlane} onChange={(e) => setShowCurrentPlane(e.target.checked)} /> current mirror plane
+          </label>
+          <label className="toggle" title="Show or hide the hypothetical component arrows (view only)">
+            <input type="checkbox" checked={showCandidates} onChange={(e) => setShowCandidates(e.target.checked)} /> candidate arrows
           </label>
           <span className="spacer" />
           <span className="muted small">View:</span>
@@ -229,6 +282,7 @@ export default function App() {
             : <div><i style={{ background: COLORS.unchanged }} /> unchanged by this operation (not necessarily allowed)</div>}
           <div><i style={{ background: COLORS.zero }} /> ✕ component ruled out at P</div>
           <div><i style={{ background: COLORS.allowed }} /> directions left by all kept mirrors</div>
+          {actual && <div className="full"><i className="actual" /> <b>computed {letter} at P</b> (optional numerical check; length normalised, not field strength)</div>}
           <div className="muted full">
             {field === 'magnetic' ? 'Blue/orange arrows are hypothetical B components, not the computed field.' : 'Arrows are hypotheses, not the computed field.'} A reversed arrow is not automatically a vanishing component.
           </div>
@@ -239,6 +293,7 @@ export default function App() {
         {isGuide ? (
           <>
             <GuidePage state={guide} setState={setGuide} onReflect={reflect} />
+            {actualPanel}
             {guideDone && gp.isReflection && <ChecksPanel a={analysis} source={sc.source} basis="cartesian" candidate={sc.candidate} />}
             {guideDone && <RuledOutPanel a={analysis} source={sc.source} acc={acc} readOnly hideCurrent={!gp.isReflection} hidden={hiddenKept} onToggleHidden={toggleKeptPlane} />}
             {guideDone && !gp.isReflection && guide.page === GUIDE.length - 1 && <DependencePanel kind="sphere" />}
@@ -253,10 +308,12 @@ export default function App() {
               onOpenInExplore={openInExplore}
               onReflect={reflect}
             />
+            {actualPanel}
             {done && <ChecksPanel a={analysis} source={sc.source} basis={sc.basis} candidate={sc.candidate} />}
           </>
         ) : (
           <>
+            {actualPanel}
             <ChecksPanel a={analysis} source={source} basis={basis} setBasis={setBasis} candidate={candidate} setCandidate={setCandidate} />
             <RuledOutPanel
               a={analysis}

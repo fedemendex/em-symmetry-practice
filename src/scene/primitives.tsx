@@ -16,6 +16,9 @@ export const COLORS = {
   allowed: '#4b5563',
   current: '#c2185b',
   currentGhost: '#e48bb0',
+  /** the ACTUAL field at P: bright gold with a dark outline (never used for hypothetical arrows) */
+  actual: '#f2b600',
+  actualEdge: '#2b2100',
 };
 
 const UP = new THREE.Vector3(0, 1, 0);

@@ -3,6 +3,7 @@ import { analyzeReflection } from './physics/analysis';
 import { PlaneSpec, alignedAxis } from './physics/reflection';
 import { Source } from './physics/sources';
 import { deduce } from './physics/teaching';
+import { formulaText, generalForm, generalFormulaText } from './physics/fieldForm';
 import { Vec3, fmtVec } from './physics/vec';
 
 export interface GuidePage {
@@ -119,6 +120,16 @@ export const GUIDE: GuidePage[] = [
           { label: 'Yes — E_y = 0 removes y-dependence', correct: false, feedback: 'No. A component vanishing (from a mirror) and a coordinate dropping out (from a continuous symmetry) are different statements.' },
         ],
         explanation: 'Components vs coordinates.',
+      },
+      {
+        prompt: 'Putting the mirrors and the rotations together: what is the sphere’s symmetry-reduced field form (valid everywhere except O)?',
+        options: [
+          { label: generalFormulaText(generalForm('sphere')), correct: true, feedback: 'Right: mirrors through O and P eliminate E_θ and E_φ; rotations about O remove θ- and φ-dependence.' },
+          { label: formulaText('E', [{ sub: 'r', args: ['r', 'θ', 'φ'] }]), correct: false, feedback: 'Rotations about every axis through O remove θ- and φ-dependence; only r remains.' },
+          { label: formulaText('E', [{ sub: 'x', args: ['r'] }]), correct: false, feedback: 'At P = (2, 0, 0) the radial direction happens to be e_x, but at other points it is not. In Cartesian components E_x = E_r(r) · x/r.' },
+          { label: formulaText('E', [{ sub: 'r', args: ['r'] }, { sub: 'θ', args: ['r'] }]), correct: false, feedback: 'The plane through O and P perpendicular to the meridional plane eliminates E_θ.' },
+        ],
+        explanation: 'E = E_r(r) e_r. At the centre O the separate argument (three mirrors through O) gives E = 0.',
       },
     ],
     takeaway: 'Rotations about O map any point at distance r to any other point at the same r without changing the sphere, so the radial strength is the same all over each sphere of radius r: E = E_r(r) e_r. The mirrors fixed the direction (radial); the rotations fixed the coordinate dependence (r only).',

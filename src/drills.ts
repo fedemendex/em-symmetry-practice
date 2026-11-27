@@ -1,5 +1,6 @@
 import { OperationSpec, analyzeReflection, accumulate } from './physics/analysis';
 import { deduce } from './physics/teaching';
+import { formulaText, generalForm, generalFormulaText } from './physics/fieldForm';
 import { BasisKind } from './physics/bases';
 import { Field, MagneticSourceParams, Operation } from './physics/magnetic';
 import { PlaneSpec, alignedAxis } from './physics/reflection';
@@ -335,6 +336,32 @@ export const DRILLS: Drill[] = [
     ],
   },
 
+  {
+    id: 'rod-form', group: G5, title: 'Rod: general form vs the midplane',
+    intro: 'Finite rod from z = −2 to 2, P = (1.5, 0, 0) in the midplane. Separate the GENERAL field form (all of space) from what holds only at points like this P.',
+    scenario: scn(src('rod'), [1.5, 0, 0], axisPlane('z', 0), undefined, 'cylindrical'),
+    questions: [
+      {
+        prompt: 'Combining all symmetries of the finite rod, what is the general symmetry-reduced field form?',
+        options: [
+          { label: generalFormulaText(generalForm('rod')), correct: true, feedback: 'Right: a meridional reflection eliminates E_φ; rotations about z remove φ-dependence; nothing removes z.' },
+          { label: formulaText('E', [{ sub: 'r', args: ['r'] }]), correct: false, feedback: 'That is the infinite cylinder. A finite rod has no translation symmetry along z, so E_z and z-dependence remain possible.' },
+          { label: formulaText('E', [{ sub: 'r', args: ['r', 'z'] }]), correct: false, feedback: 'E_z is not eliminated in general: only the mirror z = 0 removes it, and only at points in that plane.' },
+          { label: formulaText('E', [{ sub: 'r', args: ['r', 'φ', 'z'] }, { sub: 'φ', args: ['r', 'φ', 'z'] }, { sub: 'z', args: ['r', 'φ', 'z'] }]), correct: false, feedback: 'Rotations about the z-axis remove φ-dependence, and the meridional mirror eliminates E_φ.' },
+        ],
+        explanation: 'General: E = E_r(r, z) e_r + E_z(r, z) e_z.',
+      },
+      {
+        prompt: 'P lies in the midplane z = 0. What does the mirror z = 0 add AT THIS P?',
+        options: [
+          { label: formulaText('E', [{ sub: 'r', args: ['r', '0'] }], ['r', 'φ', '0']), correct: true, feedback: 'Right: in the plane z = 0 the reflection eliminates E_z. Off that plane E_z(r, z) remains possible.' },
+          { label: 'E_z = 0 everywhere, so E = E_r(r) e_r', correct: false, feedback: 'A zero on one plane is not a zero everywhere: z = 0 fixes only the points in that plane.' },
+          { label: 'Nothing: E_z survives here', correct: false, feedback: 'z = 0 swaps the rod’s ends (source unchanged) and fixes P, so it eliminates E_z at P.' },
+        ],
+        explanation: 'Reflection in z = 0 eliminates E_z at points in this plane. It does not remove the general dependence on z.',
+      },
+    ],
+  },
   reflectionDrill('cyl-tilt', G6, 'Cylinder: plane containing the z-axis and P', 'Infinite cylinder, P = (1, 1, 2). The mirror plane contains the z-axis and P, so its normal is tilted from the x and y axes.',
     { ...scn(src('cylinder'), [1, 1, 2], vecPlane([-1, 1, 0], 0)), basis: 'cartesian' },
     [
@@ -502,6 +529,64 @@ export const MAGNETIC_DRILLS: Drill[] = [
         explanation: 'Same geometry check, different current check. Never infer magnetic symmetry from the conductor’s shape alone.',
       },
     ]),
+  {
+    field: 'magnetic', id: 'm-loop-form', group: MG, title: 'F · Loop: symmetry-reduced field form',
+    intro: 'Circular loop, radius 1, in z = 0, current along +e_φ. P = (2, 0, 0) in the loop’s plane. Put the whole symmetry argument together.',
+    scenario: scn(mag('loop'), [2, 0, 0], opPlane('z', 0), undefined, 'cylindrical'),
+    questions: [
+      {
+        prompt: 'What is the general symmetry-reduced form of the loop’s field?',
+        options: [
+          { label: generalFormulaText(generalForm('loop')), correct: true, feedback: 'Right: reverse-currents-then-reflect in a meridional plane eliminates B_φ; rotations about z remove φ-dependence; z-dependence remains.' },
+          { label: formulaText('B', [{ sub: 'φ', args: ['r', 'z'] }]), correct: false, feedback: 'That is the toroid. For the loop the meridional mirror reverses the current, and after current reversal B_φ (not B_r, B_z) is the one eliminated.' },
+          { label: formulaText('B', [{ sub: 'z', args: ['r'] }]), correct: false, feedback: 'That is the infinite solenoid. A single loop has no translation symmetry along z.' },
+        ],
+        explanation: 'General: B = B_r(r, z) e_r + B_z(r, z) e_z.',
+      },
+      {
+        prompt: 'Which operation eliminates B_φ for the loop?',
+        options: [
+          { label: 'Reverse all currents, then reflect in the plane through the axis and P', correct: true, feedback: 'Right: reflection alone reverses the circulating current; reversing currents restores the source, and the combined operation reverses B_φ.' },
+          { label: 'Reflection alone in the plane through the axis and P', correct: false, feedback: 'That reflection reverses the loop’s current, so it gives a different source and proves nothing by itself.' },
+          { label: 'Rotation about the z-axis', correct: false, feedback: 'Rotations remove φ-DEPENDENCE; they do not eliminate a component.' },
+        ],
+        explanation: 'Component elimination needs the current-reversal argument; coordinate independence comes from rotations.',
+      },
+      {
+        prompt: 'P is in the midplane z = 0. What extra simplification holds here?',
+        options: [
+          { label: formulaText('B', [{ sub: 'z', args: ['r', '0'] }], ['r', 'φ', '0']), correct: true, feedback: 'Right: reflection in z = 0 keeps the loop and its current, and reverses the B components parallel to the mirror, so B_r = 0 in this plane only.' },
+          { label: 'B_r = 0 everywhere', correct: false, feedback: 'Only points in z = 0 are fixed by that mirror. Above and below the loop B_r is generally non-zero.' },
+          { label: formulaText('B', [{ sub: 'r', args: ['r', '0'] }], ['r', 'φ', '0']), correct: false, feedback: 'B is an axial vector: the mirror z = 0 reverses the components PARALLEL to it (B_r, B_φ), not B_z.' },
+        ],
+        explanation: 'Reflection in z = 0 eliminates B_r at points in this plane. It does not remove the general dependence on z.',
+      },
+    ],
+  },
+  {
+    field: 'magnetic', id: 'm-toroid-form', group: MG, title: 'F · Toroid: what symmetry does and does not give',
+    intro: 'Toroidal solenoid: centre circle radius 2 in z = 0, tube radius 0.6. P = (2, 0, 0.3) inside the tube.',
+    scenario: scn(mag('toroid', 2, 2, 0.6), [2, 0, 0.3], { normal: { kind: 'zAxisAndP' }, mode: 'throughP', manualD: 0, op: 'reflect' }, undefined, 'cylindrical'),
+    questions: [
+      {
+        prompt: 'What is the general symmetry-reduced form of the toroid’s field?',
+        options: [
+          { label: generalFormulaText(generalForm('toroid')), correct: true, feedback: 'Right: the meridional mirror keeps the poloidal winding and eliminates B_r and B_z; rotations remove φ; nothing removes z.' },
+          { label: formulaText('B', [{ sub: 'φ', args: ['r'] }]), correct: false, feedback: 'No symmetry of the toroid is a translation along z, so z-dependence is not removed by symmetry.' },
+          { label: formulaText('B', [{ sub: 'r', args: ['r', 'z'] }, { sub: 'z', args: ['r', 'z'] }]), correct: false, feedback: 'That is the loop. The toroid’s current is poloidal, so the same mirror eliminates B_r and B_z instead.' },
+        ],
+        explanation: 'General: B = B_φ(r, z) e_φ.',
+      },
+      {
+        prompt: 'Where does B_φ = μ₀NI/(2πr) inside the tube come from?',
+        options: [
+          { label: 'Ampère’s law applied after the symmetry argument', correct: true, feedback: 'Right: symmetry gives B_φ(r, z) e_φ; Ampère’s law around a circle r = const then shows B_φ does not depend on z inside the tube.' },
+          { label: 'From the symmetry argument alone', correct: false, feedback: 'Symmetry alone leaves B_φ(r, z). The 1/r law, and its z-independence, need Ampère’s law.' },
+        ],
+        explanation: 'Symmetry first, then Ampère’s law.',
+      },
+    ],
+  },
 ];
 
 /** Electric drills keep their order; magnetic drills follow and are shown only in Magnetic mode. */

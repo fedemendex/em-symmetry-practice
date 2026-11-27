@@ -13,7 +13,7 @@ to each candidate field component.
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm test         # physics unit tests (vitest)
+npm test         # physics unit tests (vitest), incl. reference-field checks
 npm run build    # type-check + production build into dist/
 ```
 
@@ -136,12 +136,44 @@ A valid operation (complete current distribution unchanged AND P fixed) with fie
 reflection alone (`M = −R`) removes two in-plane directions (B ∥ n̂); reverse + reflect (`M = R`)
 removes the normal one (B in the mirror plane). Electric mode still uses `M = R` (`E·n̂ = 0`).
 
+## Reference answer: symmetry-reduced field form
+
+The **Reference answer** panel's main button, **Reveal symmetry-reduced field form**, shows the complete
+symbolic answer for the source, written in its natural coordinates (sphere: spherical; axial sources:
+cylindrical; sheets and strips: Cartesian). For example, for the finite rod: E = E_r(r, z) ê_r + E_z(r, z) ê_z.
+Under the formula:
+
+- the eliminated components, the coordinate dependence removed, and what remains;
+- **Component elimination** (mirror arguments, including current reversal for the loop and solenoids)
+  kept separate from **Coordinate independence** (rotations and translations);
+- **Not given by symmetry**: for example, the toroid's μ₀NI/(2πr) comes from Ampère's law;
+- an optional Cartesian equivalent, showing the position-dependent direction factors;
+- **Additional simplification at your P** (midplane, axis, centre and so on), with its own argument and
+  scope. A zero on one plane is never turned into a zero everywhere.
+
+**Show your deductions so far** separately lists what your kept operations (plus the current one)
+establish at P. Both reveals unlock in drills and the walkthrough only after answering, and they reset for every question.
+
+The forms are deterministic templates (`src/physics/fieldForm.ts`), checked in tests against the reflection engine.
+
+### Optional numerical check
+
+A collapsed section at the bottom can draw the *computed* field direction at P as a gold arrow, for the
+original source, with normalised length. It uses closed forms where available and numerical Coulomb/Biot–Savart
+integration (with a refinement check) for the disc, loop and finite solenoid off their axis
+(`actualField.ts`, `quadrature.ts`). A zero field shows "= 0", points on ideal sources show "undefined", and
+an unresolved integral shows a status instead of an arrow. Units: 1/(4πε₀) = 1, μ₀/4π = 1, positive unit
+density, unit current in the drawn direction.
+
 ## Layout of the code
 
 ```
 src/physics/   vec, reflection (formulas, plane specs), sources (invariance, exclusions,
                continuous symmetries), magnetic (R, J/B transforms, current sources),
-               bases, constraints (rank/nullspace), analysis
+               bases, constraints (rank/nullspace), analysis,
+               quadrature + actualField (reference field), fieldComponents (basis
+               conversion), fieldCompare (symmetry-vs-actual text),
+               fieldForm (symmetry-reduced symbolic forms: the reference answer)
 src/drills.ts  drill scenarios; standard questions are generated from the physics module
 src/scene/     3D scene (R3F)
 src/ui/        panels

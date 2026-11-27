@@ -12,6 +12,9 @@ import { Vec3, add, norm, scale, sub } from '../physics/vec';
 import { Sym } from '../ui/common';
 import { Arrow, COLORS, E, Label, planeFrame } from './primitives';
 import { SourceMesh, WINDOW } from './SourceMesh';
+import { ActualFieldArrow } from './ActualFieldArrow';
+import { ActualField } from '../physics/actualField';
+import { Decomposition } from '../physics/fieldComponents';
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
 
@@ -33,6 +36,10 @@ export interface SceneProps {
   allowed: AllowedDirections | null;
   animNonce: number;
   view: { kind: ViewKind; nonce: number };
+  /** hypothetical candidate arrows (and their reflected copies); hide to reduce clutter */
+  showCandidates: boolean;
+  /** the computed field of the ORIGINAL source at P, when revealed */
+  actual: { field: ActualField; decomposition: Decomposition | null; showComponents: boolean } | null;
 }
 
 const ANIM_SECONDS = 2.2;
@@ -262,7 +269,7 @@ function SceneContent(p: SceneProps) {
       )}
 
       {/* hypothetical component arrows at P (a component already shown to vanish is drawn as a struck-out dashed line) */}
-      {a.components.map((c, i) => {
+      {p.showCandidates && a.components.map((c, i) => {
         const sel = i === candidate;
         const len = sel ? arrowLen : arrowLen * 0.75;
         if (isZeroed(c.basis.v)) return null;
@@ -307,7 +314,7 @@ function SceneContent(p: SceneProps) {
           </>
         )
       )}
-      {p.showReflected && p.showPprime && !animating && comp.status !== 'unchanged' && !isZeroed(comp.basis.v) && (
+      {p.showCandidates && p.showReflected && p.showPprime && !animating && comp.status !== 'unchanged' && !isZeroed(comp.basis.v) && (
         <>
           <Arrow origin={Pprime} dir={comp.reflected} length={arrowLen} color={COLORS.reflected} radius={0.035} />
           <Label position={add(Pprime, scale(comp.reflected, arrowLen + 0.25))} className="refl">
@@ -315,7 +322,7 @@ function SceneContent(p: SceneProps) {
           </Label>
         </>
       )}
-      {p.showReflected && p.showPprime && !animating && comp.status === 'unchanged' && moved && (
+      {p.showCandidates && p.showReflected && p.showPprime && !animating && comp.status === 'unchanged' && moved && (
         <Arrow origin={Pprime} dir={comp.reflected} length={arrowLen} color={COLORS.unchanged} radius={0.035} />
       )}
 
@@ -343,6 +350,9 @@ function SceneContent(p: SceneProps) {
           )}
         </>
       )}
+
+      {/* the actual field of the original source at P (independent of the symmetry analysis) */}
+      {p.actual && <ActualFieldArrow P={P} field={p.actual.field} decomposition={p.actual.decomposition} showComponents={p.actual.showComponents} />}
 
       {/* allowed directions from kept reflections */}
       {p.allowed && p.kept.length > 0 && <AllowedView P={P} allowed={p.allowed} />}

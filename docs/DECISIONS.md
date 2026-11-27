@@ -68,6 +68,35 @@ Implementation choices that the specs left open, with the reason for each. Add n
 - **D-30: Magnetic exclusions.**
   Points on surface or line currents are excluded: the sheet, the loop wire, the solenoid surface r = a (within |z| ≤ L when finite) and the toroid winding. The straight conductor is a volume current, so no point is excluded.
 
+- **D-31: Reveals are locked in quiz modes until the questions are answered** (same rule as D-18).
+  Spec 5 asks to compare the actual field *after* a prediction. Showing it earlier would give away drill answers. Both reveals reset when the drill, walkthrough page, mode or field changes, and on Retry. In Explore they persist.
+- **D-32: The actual field is drawn in gold (`#f2b600`) with a dark outline, a double arrowhead and length 2.0**, against thin 1.3-long candidate arrows. Its label is a boxed, bold "Actual E at P". The gold colour is used for nothing else. A zero, undefined or unresolved field gets a gold ring at P and a status label instead of an arrow.
+- **D-33: The reference field is computed independently of the symmetry engine.**
+  `actualField.ts` imports only source parameters, vectors and quadrature. It has its own list of singular points (`singularReason`) rather than reusing `excludedReason`. Numerical integrals run over the *whole* source and give all three components; for example, E_φ of a disc comes out numerically zero rather than being set to zero. A test checks every valid symmetry constraint against these fields.
+- **D-34: Normalisation:** 1/(4πε₀) = 1, μ₀/4π = 1, unit positive density or unit current in the drawn direction. Charge sign is not a UI control; `actualField(…, { sign })` exists for the reversal tests. Toroid: N·I = 1, and inside the tube B = −(2NI/s) e_φ, because the inner windings carry the current downwards (D-27).
+- **D-35: Numerical method.**
+  - Ring integrals use the periodic trapezoid rule with doubling.
+  - Disc and finite solenoid use adaptive Gauss–Kronrod 7/15 over rings, with a breakpoint at P's radius or height. The inner tolerance is ten times tighter, and its error is added to the outer error estimate.
+  - Every integral runs at relTol 1e-7 and 1e-9 and is accepted only if both converge and agree.
+  - A result is reported as "zero" only if it is smaller than 10× its error *and* that error is below 1e-8 of ∫|integrand|. Otherwise a small or uncertain result (relative error > 1e-3) is "unresolved".
+  - On-axis points use closed forms.
+  - Results are cached (LRU, 200 entries). Worst cases near the source take under ~90 ms cold, and nothing is computed while the reveal is off.
+- **D-36: "Your kept symmetries establish" counts the kept operations plus the current one**, with a line saying so, so that the statement matches drills (whose subject is the current operation) and responds to the current choice in Explore.
+
+- **D-37: Spec 6 replaces the main reveal, but the numerical field code stays as a secondary check.**
+  The panel's primary button now reveals the symbolic, symmetry-reduced form. The computed direction at P (spec 5) is kept behind a collapsed "Optional numerical check" with its own checkbox, off by default, locked in quiz modes and reset per question. The gold arrow appears only while that check is on. It is described as an illustration at one point, never as the source of the symbolic answer.
+- **D-38: "Your deductions so far" is the old "symmetry result"** (kept operations plus the current one, D-36), shown in its own grey box with its own button. The reference form never reads the kept list.
+- **D-39: The symbolic forms are hand-written templates per source** (`physics/fieldForm.ts`). They import only source kinds and `excludedReason` (to refuse a form on an ideal source). Tests cross-check each general form and each special location against the reflection engine, by trying every axis plane, the meridional plane and the OP planes, with and without current reversal. The rank and the remaining directions must match the template. This is verification only: the templates are not derived from the engine or from field values.
+- **D-40: Special locations and their arguments.**
+  - Sphere centre: E = 0.
+  - Cylinder, wire and toroid axis: field = 0.
+  - Rod, disc, loop and finite solenoid axis: along e_z. For the loop and finite solenoid, every meridional mirror is combined with current reversal.
+  - Rod, loop and finite solenoid midplane, and the disc plane outside the rim: E_r(r, 0) e_r for the electric sources, B_z(r, 0) e_z for the magnetic ones.
+  - Strip central plane y = 0, and the plane z = 0 beside the strip.
+  - A point on an ideal source gets "no field value", with no formula.
+  Each states its own argument and the sentence "… eliminates X at points in this plane. It does not remove the general dependence on …".
+- **D-41: Notation.** In the rendered formula the field is a bold upright letter, its components are italic with subscripts, and the basis vectors are written ê. In running text, basis vectors stay `e_r` as elsewhere in the app. The form's coordinate system is always the source's natural one, labelled, with a note when the candidate arrows use a different basis.
+
 ## Tooling
 
 - **D-21: Versions are pinned:** React 18.3.1, Vite 5.4.10, TypeScript 5.6.3 (strict, `noUnusedLocals`), three 0.169, R3F 8.17.10, drei 9.114.0, vitest 2.1.4.
